@@ -1292,8 +1292,8 @@ async function layout(d,compact){
   if(d.paid>0&&d.paid<d.grandTotal){sum.push(['ĐÃ THANH TOÁN:',money(d.paid)]);sum.push(['CÒN LẠI:',money(d.grandTotal-d.paid)])}
   sum.push(['BẰNG CHỮ:',`(${numberToVietnameseWords(d.grandTotal)})`]);
   const th=compact?38:46;need(sum.length*th+(d.gifts.length||d.comps.length||d.note?0:(compact?10:22)+90)); // giữ tổng tiền đi cùng lời cảm ơn
-  sum.forEach(([k,v],i)=>{const words=i===sum.length-1;box(x,60,y,1080,th,0,'#f5f8fd',LINE,1);txt(x,k,80,y+th/2+1,{size:21,weight:700,color:NAVY});
-    txt(x,v,1122,y+th/2+1,{size:words?20:23,weight:words?400:700,italic:words,color:NAVY,align:'right',max:820});y+=th});
+  sum.forEach(([k,v],i)=>{const words=i===sum.length-1,color=k==='CÔNG NỢ CŨ:'||k==='KHÁCH TRẢ TRƯỚC:'?'#000':NAVY;box(x,60,y,1080,th,0,'#f5f8fd',LINE,1);txt(x,k,80,y+th/2+1,{size:21,weight:700,color});
+    txt(x,v,1122,y+th/2+1,{size:words?20:23,weight:words?400:700,italic:words,color,align:'right',max:820});y+=th});
   y+=compact?10:22;
   if(d.gifts.length){
     need(36+48+56);box(x,60,y,270,36,[10,10,0,0],BLUE);icon(x,'gift',90,y+18,24);txt(x,'TẶNG MẪU',195,y+19,{size:19,weight:700,color:'#fff',align:'center'});y+=36;
@@ -1312,7 +1312,7 @@ async function layout(d,compact){
   return pages.map(p=>p.c);
 }
 // ===== PHIẾU GỬI HÀNG (nửa trang A4, 2 phiếu một ảnh) =====
-let ship=null,shipSheets=[],shipBlobs=[],shipSeq=0;
+let ship=null,shipSheets=[],shipBlobs=[],shipAll=null,shipAllSheet=null,shipSeq=0;
 function shipGoods(d){
   const m=new Map();
   [...d.items,...d.gifts,...d.comps].forEach(i=>{const k=i.name+'|'+i.unit;const g=m.get(k)||{name:i.name,unit:i.unit,qty:0};g.qty=+(g.qty+num(i.qty)).toFixed(3);m.set(k,g)});
@@ -1441,15 +1441,28 @@ function drawShip(){
     wrapEl.innerHTML=`<div class="flex gap-2 mb-1"><button onclick="copyShip(${i})" class="flex-1 py-2.5 bg-blue-600 text-white font-semibold text-sm rounded-lg"><i class="fa-solid fa-copy"></i> ${label}</button><button onclick="saveShip(${i})" class="px-3 border rounded-lg text-xs font-semibold">Tải ảnh</button></div>`;
     c.className='w-full border shadow';wrapEl.appendChild(c);return wrapEl;
   }));
+  // Bộ nhớ đệm chỉ giữ được 1 ảnh, nên muốn copy hết thì ghép tất cả phiếu thành một ảnh
+  const all=shipSheets.length>1?stackSheets(shipSheets):null;
+  if(all){const b=document.createElement('button');b.onclick=copyAllShip;b.className='w-full py-3 bg-emerald-600 text-white font-bold text-sm rounded-lg';b.innerHTML=`<i class="fa-solid fa-copy"></i> Copy tất cả ${n} kiện (1 ảnh)`;$('ship-preview').prepend(b)}
+  shipAll=null;shipAllSheet=all;
   Promise.all(shipSheets.map(toBlob)).then(b=>{if(seq===shipSeq)shipBlobs=b});
+  if(all)toBlob(all).then(b=>{if(seq===shipSeq)shipAll=b});
 }
 function saveShip(i){
   const a=document.createElement('a');a.href=shipSheets[i].toDataURL('image/png');a.download=`phieu-gui-${ship.d.code||'hang'}-${i+1}.png`;a.click();keepShip();
 }
-function copyShip(i){
+function stackSheets(list){
+  const c=document.createElement('canvas'),gap=2*SC;c.width=list[0].width;c.height=list.reduce((s,p)=>s+p.height,0)+gap*(list.length-1);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  let y=0;list.forEach((p,i)=>{x.drawImage(p,0,y);y+=p.height;if(i<list.length-1){x.save();x.scale(SC,SC);line(x,0,y/SC+1,1200,y/SC+1,'#94a3b8',2,[18,14]);x.restore();y+=gap}});
+  return c;
+}
+function copyShip(i){copyImage(()=>shipBlobs[i]||toBlob(shipSheets[i]))}
+function copyAllShip(){copyImage(()=>shipAll||toBlob(shipAllSheet))}
+function copyImage(getBlob){
   const fail=()=>showToast('Máy không cho copy ảnh. Bấm "Tải ảnh" để lưu rồi dùng.','error');
   if(!navigator.clipboard||!window.ClipboardItem)return fail();
-  const blob=shipBlobs[i]||toBlob(shipSheets[i]);
+  const blob=getBlob();
   navigator.clipboard.write([new ClipboardItem({'image/png':blob})]).then(()=>{showToast('Đã copy ảnh phiếu gửi','success');keepShip()}).catch(fail);
 }
 // Nhớ mã vận đơn cho đơn đã lưu
